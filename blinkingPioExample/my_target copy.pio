@@ -1,0 +1,35 @@
+; Attempting to create the i2c slave first
+
+; These things are setting the program 'final' variables
+
+.program my_target  ; Defining the program's name      
+.side_set 2 opt         ; Setting a 'side' pin, meaning we can set 2 pins simultaneously.
+                        ; These are 2 consecutive pins, so if we set the default as 6, pins 6 and 7 will be used
+
+
+; We assume GPIO 6 is SDA and GPIO 7 is SCL
+
+start:
+    wait 1 pin 6            ; wait for SCL high
+    wait 0 pin 7            ; wait for SDA low
+    in pins, 2              ; capture current [SCL,SDA]
+    mov x, isr              ; move the data from Scratch register X (from last cmd) to Input shift register 
+
+
+; Read byte will xsift register to 7
+read_byte:
+    set x, 7             ; 8 bits total (7 address + 1 R/W)
+; Read bits until x variable is < 0.
+bitloop:
+    wait 1 pin 6         ; wait SCL high (sample point)
+    in pins, 1           ; shift in 1 bit from SDA
+    wait 0 pin 6         ; wait SCL low (end of clock)
+    jmp x-- bitloop      ; Jmp back to the 'bitloop' function if x is >= 0
+    push block           ; push ISR -> RX FIFO (contains 8 bits)
+
+
+; Wait for CPU (C program) to determine what to do and clear the IRQ flag
+; setAndWaitForIrqClr:
+;    irq wait 0 
+
+.wrap

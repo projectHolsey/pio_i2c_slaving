@@ -1,0 +1,72 @@
+Firstly, the PIO layout on the boards and the hardware
+
+------------------------------------------------------------
+PIO:
+
+These are basically 2 separate chips that can control the direction of the GPIOs.
+They don't use CPU resources unless you program these in
+
+There's 4 state machines in each PIO (2 PIO's on a RPI)
+
+The PIO's are programmed like a processor, but in assembly
+
+Each state machine independently executes sequential programs to manipulate GPIO's and transfer data
+
+They communicate with the system via FIFO, Or/And, interrupts
+    - These can connect to DMA channges
+    - 2 fifo's per state machine
+        - 1 takes data from PIO back to processor
+        - 1 takes data from processor to PIO
+
+
+( You would 'dump' data into the FIFO, the state machine then reads and acts on it to switch specific GPIO's )
+
+
+-------------------------------------------------------------------
+State machine:
+
+The state machine has 2 32-bit shift registers
+    - One is the TX fifo, which is data into the state machine from processor
+    - One is the RX fifo, which is date from the state machine to the processor
+
+Two 32 bit scratch registers
+    - These are used for things like counting instructions
+
+Four 42 bit bus FIFO in both directions 
+    - Can be changed to 8 x 32 in 1 direction
+    
+Clock divider
+    - How fast this PIO should be running relative to the system clock, e.g 144MHz / 2 = 72Mhz
+
+DMA Interface
+
+IRQ flag (interrupt request)
+    - Set / clear / status
+    - Basically whether the CPU will respond to something
+
+All 4 state machine execute shared instruction memory which can hold 32 instructions
+
+
+--------------------------------------------------------------------
+9 instructions for State machines:
+
+
+BIT     15  14  13  12  11  10  9   8   7   6   5   4   3   2   1   0
+
+JMP     0   0   0   | DELAY / SIDE SET | CONDITION | ADDRESS            |   JUMP TO ANOTHER INSTRUCTION (with condition)
+WAIT    0   0   1   | DELAY / SIDE SET | POL / SRC | INDEX              |   STOP EXECUTING (until some condition - e.g. wait for Start)
+IN      0   1   0   | DELAY / SIDE SET | SRC       | BIT COUNT          |   MOVE DATA FROM SOMEWHERE (OUT/SCRATCH/PIN) TO IN SHIFT REGISTER
+OUT     0   1   1   | DELAY / SIDE SET | DEST      | BIT COUNT          |   MOVE DATA FROM OUT SHIFT REGISTER TO SOMEWHERE (OUT/SCRATCH/PIN)
+PUSH    1   0   0   | DELAY / SIDE SET |0  1Fe  Blk|0   0   0   0   0   |   MOVE DATA FROM IN SHFT REGISTER TO RX FIFO
+PULL    1   0   0   | DELAY / SIDE SET |1  1Fe  Blk|0   0   0   0   0   |   MOVE DATA FROM TX FIFO TO OUT SHIFT REGISTER
+MOV     1   0   1   | DELAY / SIDE SET | DEST      | OP    | SRC        |   MOVE DATA FROM SRC TO DESTINATION
+IRQ     1   1   0   | DELAY / SIDE SET |0  Clr Wait| INDEX              |   SET / SEND AN INTERUPT
+SET     1   1   1   | DELAY / SIDE SET | DEST      | DATA               |   MOVE DATA INTO SCRATCH REGISTER OR PINS (5 bits total data)
+
+                      12 -> 8 (5 bits)    7 -> 5           4 -> 0    
+
+On each clock, each state machine fetches, decodes and executes 1 instruction
+
+
+******************************************************************
+******************************************************************

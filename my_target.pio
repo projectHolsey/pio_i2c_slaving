@@ -1,0 +1,59 @@
+
+.pio_version 0 
+
+; name of the program
+.program my_target
+
+; set the side_set pin as SCL will be operated separately of SDA
+.side_set 1 opt
+
+.wrap_target        ; Wrap to here so we don't keep remaking the program name and side set options
+
+    in pins, 1     ; shift 1 bit from input pin into ISR (input shift register)
+    push block
+    nop side 1     ; set pin to 1
+    in pins, 1     ; shift 1 bit from input pin into ISR (input shift register)
+    push block
+    nop side 0     ; set pin to 0
+
+    irq wait 0
+
+.wrap               ; Wrap / loop the program 
+
+
+% c-sdk {
+// this is the initialization functionality
+static inline void my_target_program_init(PIO pio, uint sm, uint offset, uint pin) {
+
+    // Creating a default config pio_sm_config that we will edit in this pio function
+    pio_sm_config c = my_target_program_get_default_config(offset);
+
+    // Mapping the state machines output pins to the pin (sda) passed to this arg
+    // I am only setting the 1 pin for 'main control' as the SCL operates independently of the SDA
+    sm_config_set_in_pins(&c, pin);
+
+    // Mark SDA and SCL as inputs
+    pio_sm_set_consecutive_pindirs(pio, sm, pin, 2, false);
+
+    // Setting the sideset control pin
+    // This is jsut so I can control GPIO (pin + 1 - AKA : SCL) as needed
+    //sm_config_set_sideset_pins(&c, pin + 1);  // first side-set pin is GPIO5
+
+
+    // Set the pins GPIO function (connect pio to the pad)
+    // explain : Tells the pico to use the output from this PIO to a specific pin 
+    //              It tells the multiplexer to connect to pio to the pin(s) 
+    //              Only needed if you need to output to pin
+    //              If you need output and input from pin, this function is sufficient
+    pio_gpio_init(pio, pin);
+    pio_gpio_init(pio, pin + 1);
+
+
+    // Load our configuration, and jump to the start of the program
+    pio_sm_init(pio, sm, offset, &c);
+    // Set the state machine running
+    pio_sm_set_enabled(pio, sm, true);
+
+}
+
+%}
