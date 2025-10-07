@@ -1,79 +1,69 @@
 #include <stdio.h>
-
 #include "pico/stdlib.h"
 #include "hardware/pio.h"
-#include "hardware/dma.h"
-// Our assembled program:
-#include "my_target.pio.h"
+#include "hardware/irq.h"
+#include "my_target.pio.h"   // auto-generated header from pioasm
 
-#define SAMPLE_PIN 6
-#define NUM_SAMPLES 100
+#define PIO_INSTANCE pio0
+#define SM_INDEX 0
+#define GPIO_SCL 2   // side-set output
+#define GPIO_SDA 3   // input pin wired to GPIO2
 
-uint32_t samplePin = 6;
-uint32_t buffer[NUM_SAMPLES];   // store 32-bit samples here
+// IRQ handler
+void pio0_irq0_handler() {
+    // Clear interrupt flag
+    pio_interrupt_clear(PIO_INSTANCE, 0);
+
+    // Drain RX FIFO
+    while (!pio_sm_is_rx_fifo_empty(PIO_INSTANCE, SM_INDEX)) {
+        uint32_t data = pio_sm_get_blocking(PIO_INSTANCE, SM_INDEX);
+        printf("RX: 0x%08x\n", data);
+    }
+
+    // Re-trigger the PIO to continue looping
+    hw_set_bits(&PIO_INSTANCE->irq, 1u << 0);
+}
 
 int main() {
     stdio_init_all();
-    printf("Loaded the controller..\n");
+    printf("PIO input/output loopback test\n");
 
-    PIO pio = pio1;
-    
-    // Add my_target pio program
-    uint offset = pio_add_program(pio, &my_target_program);
-    
-    // find and get a free state machine on our chosen PIO
-    uint sm = pio_claim_unused_sm(pio, true);
+    // Load PIO program
+    uint offset = pio_add_program(PIO_INSTANCE, &my_target_program);
 
-    // initiate the target program - contained in the .pio program
-    my_target_program_init(pio, sm, offset, samplePin);
-    
-    int dma_chan = dma_claim_unused_channel(true);
-    dma_channel_config dc = dma_channel_get_default_config(dma_chan);
-    
-    channel_config_set_transfer_data_size(&dc, DMA_SIZE_8);
-    channel_config_set_dreq(&dc, pio_get_dreq(pio, sm, false));
-    
-    dma_channel_configure(
-        dma_chan,
-        &dc,
-        buffer,              // destination
-        &pio->rxf[sm],       // source
-        NUM_SAMPLES,         // number of transfers
-        true                 // start
-    );
-    
-    pio_sm_set_enabled(pio, sm, true);
-    // dma_channel_wait_for_finish_blocking(dma_chan);
+    // Configure GPIOs
+    pio_gpio_init(PIO_INSTANCE, GPIO_SCL);
+    pio_gpio_init(PIO_INSTANCE, GPIO_SDA);
 
+    // Set directions
+    pio_sm_set_consecutive_pindirs(PIO_INSTANCE, SM_INDEX, GPIO_SCL, 1, true);  // side-set output
+    pio_sm_set_consecutive_pindirs(PIO_INSTANCE, SM_INDEX, GPIO_SDA, 1, false); // input
+
+    // Create state machine config
+    pio_sm_config c = my_target_program_get_default_config(offset);
+    sm_config_set_in_pins(&c, GPIO_SDA);
+    sm_config_set_sideset_pins(&c, GPIO_SCL);
+    sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_NONE);
+    sm_config_set_clkdiv(&c, 10.0f);  // Slow for readability
+
+    // Init state machine
+    pio_sm_init(PIO_INSTANCE, SM_INDEX, offset, &c);
+
+    // Enable IRQ on PIO0 for IRQ0
+    irq_set_exclusive_handler(PIO0_IRQ_0, pio0_irq0_handler);
+    irq_set_enabled(PIO0_IRQ_0, true);
+    pio_set_irq0_source_enabled(PIO_INSTANCE, pis_interrupt0, true);
+
+    // Start state machine
+    pio_sm_set_enabled(PIO_INSTANCE, SM_INDEX, true);
+
+    // Manually trigger first run
+    hw_set_bits(&PIO_INSTANCE->irq, 1u << 0);
+
+    // Idle loop
     while (true) {
-        sleep_ms(250);
-        printf("loop\n");
-        while (pio_interrupt_get(pio, 0) == false) {
-            printf("Waiting for interrupt\n");
-        }
-        // sleep_ms(50);
-        if (pio_interrupt_get(pio, 0)) {
-            printf("Found an interrupt\n");
-            // IRQ0 is set
-            pio_interrupt_clear(pio, 0);  // clear it
-            sleep_ms(50);
-        } else {
-            printf("my_bool_true is: %s\n", pio_interrupt_get(pio, 0) ? "true" : "false");
-        }
-    
-        // printf("DMA finished.\n");
-        // for (int i = 0; i < 20; i++) {   // just print a few
-            // printf("Sample[%d] = 0x%08x\n", i, buffer[i]);
-        if (!pio_sm_is_rx_fifo_empty(pio, sm)) {
-            uint32_t rx_frame = pio_sm_get(pio, sm);
-            // Process the received data (rx_frame) here
-            // For example, print it:
-            printf("Received from PIO RX FIFO: 0x%08lx\n", rx_frame);
-        } else {
-            printf("PIO RX FIFO is empty.\n");
-        }
-        // }
+        sleep_ms(1000);
     }
 
-    while (1) tight_loop_contents();
+    return 0;
 }

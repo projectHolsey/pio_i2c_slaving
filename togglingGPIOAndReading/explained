@@ -1,0 +1,35 @@
+in order to do this, we need to put a jumper between gpio pins 2 and 3
+Else they just float at 0
+
+-------------------------------------------
+The pio file sets the gpio pin from 0 to 1 then reads the value and pushes it to the rx FIFO
+
+then does the same again changing it from 1 to 0
+
+Then it clears any interrupts and waits for an interrupt to be set at irq 0
+
+--------------------------------------------
+the c program inits the pins
+Sets one of the pins to output, the other to input
+
+it creates the config for one of the state machines and sets it
+
+the sets up an interrup request handler
+- note - the program also has to throw the interrupt in order to kick off the loop
+
+The request handler will read from the rx fifo and print it to the uart debug 
+
+then set the next trigger in order to continue the pio looping.
+
+-------------------------------------------
+
+The print will change between printing 0x00000000 and 0x80000000
+
+This is because the fifo accept 32 bits and we only set the 1 bit
+
+10000000 00000000 00000000 00000000
+0x80     0x00     0x00     0x00
+
+that's why we see the 80000000 hex value printed.
+
+if we bit shifted to the left 31 times, we'd get the 0x00000001 value

@@ -1,0 +1,16 @@
+.program my_target
+; Demonstration of reading a pin after toggling a side-set pin
+
+.side_set 1 opt          ; one optional side-set bit
+
+.wrap_target
+    in pins, 1           ; read input pin into ISR
+    push block            ; push ISR contents to RX FIFO
+    nop side 1           ; set side-set pin HIGH
+    in pins, 1           ; read again (should be HIGH now)
+    push block
+    nop side 0           ; set side-set pin LOW
+    push block
+    irq set 0            ; signal CPU interrupt
+    irq wait 0           ; wait for CPU to clear and re-trigger
+.wrap
